@@ -71,7 +71,7 @@ void update() {
         auto* camera = object->AddComponent<UnityEngine::Camera*>();
         camera->set_enabled(false);
         camera->set_stereoTargetEye(UnityEngine::StereoTargetEyeMask::None);
-        camera->set_clearFlags(UnityEngine::CameraClearFlags::SolidColor);
+        camera->set_clearFlags(mainCamera->get_clearFlags());
         camera->set_fieldOfView(70.0f);
         spectatorObject = object;
         spectatorCamera = camera;
@@ -82,6 +82,7 @@ void update() {
 
     spectatorCamera->set_backgroundColor(mainCamera->get_backgroundColor());
     spectatorCamera->set_farClipPlane(std::max(spectatorCamera->get_farClipPlane(), mainCamera->get_farClipPlane()));
+    spectatorCamera->set_clearFlags(mainCamera->get_clearFlags());
 
     if (!poseLocked) {
         auto head = mainTransform->get_position();
