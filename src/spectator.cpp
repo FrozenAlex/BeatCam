@@ -71,7 +71,7 @@ void update() {
         auto* camera = object->AddComponent<UnityEngine::Camera*>();
         camera->set_enabled(false);
         camera->set_stereoTargetEye(UnityEngine::StereoTargetEyeMask::None);
-        camera->set_clearFlags(UnityEngine::CameraClearFlags::Skybox);
+        camera->set_clearFlags(UnityEngine::CameraClearFlags::SolidColor);
         camera->set_fieldOfView(70.0f);
         spectatorObject = object;
         spectatorCamera = camera;
