@@ -81,7 +81,11 @@ void update() {
     }
 
     spectatorCamera->set_backgroundColor(mainCamera->get_backgroundColor());
-    spectatorCamera->set_farClipPlane(std::max(spectatorCamera->get_farClipPlane(), mainCamera->get_farClipPlane()));
+    spectatorCamera->set_nearClipPlane(mainCamera->get_nearClipPlane());
+    spectatorCamera->set_farClipPlane(mainCamera->get_farClipPlane());
+    spectatorCamera->set_cullingMask(mainCamera->get_cullingMask());
+    spectatorCamera->set_depthTextureMode(mainCamera->get_depthTextureMode());
+    spectatorCamera->set_fieldOfView(mainCamera->get_fieldOfView());
     spectatorCamera->set_clearFlags(mainCamera->get_clearFlags());
 
     if (!poseLocked) {
