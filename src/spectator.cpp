@@ -8,8 +8,12 @@
 #include <cmath>
 
 #include "UnityEngine/Camera.hpp"
+#include "UnityEngine/CameraClearFlags.hpp"
+#include "UnityEngine/Color.hpp"
 #include "UnityEngine/GameObject.hpp"
+#include "UnityEngine/Material.hpp"
 #include "UnityEngine/Object.hpp"
+#include "UnityEngine/RenderSettings.hpp"
 #include "UnityEngine/StereoTargetEyeMask.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/Vector3.hpp"
@@ -46,6 +50,10 @@ void update() {
         trackedCamera = mainCamera;
         hadTracking = true;
         logger.info("Following the current main camera");
+        logger.info("Background diagnostics: main camera clear flags={}, scene skybox={}, main camera skybox={}",
+                    static_cast<int>(mainCamera->get_clearFlags()),
+                    static_cast<bool>(UnityEngine::RenderSettings::get_skybox()),
+                    static_cast<bool>(mainCamera->get_skyboxMaterial()));
     }
 
     auto mainTransform = mainCamera->get_transform();
@@ -63,6 +71,7 @@ void update() {
         auto* camera = object->AddComponent<UnityEngine::Camera*>();
         camera->set_enabled(false);
         camera->set_stereoTargetEye(UnityEngine::StereoTargetEyeMask::None);
+        camera->set_clearFlags(UnityEngine::CameraClearFlags::Skybox);
         camera->set_fieldOfView(70.0f);
         spectatorObject = object;
         spectatorCamera = camera;
@@ -71,11 +80,12 @@ void update() {
         registrationRetryDelay = std::chrono::seconds{5};
     }
 
-    // Lock the world pose once. Subsequent head movement and camera changes
-    // only update the tracking reference; they never move this spectator view.
+    spectatorCamera->set_backgroundColor(mainCamera->get_backgroundColor());
+    spectatorCamera->set_farClipPlane(std::max(spectatorCamera->get_farClipPlane(), mainCamera->get_farClipPlane()));
+
     if (!poseLocked) {
         auto head = mainTransform->get_position();
-        // Use the rig's initial horizontal direction, not headset pitch.
+
         auto root = mainTransform->get_root();
         auto forward = root ? root->get_forward() : mainTransform->get_forward();
         float horizontalLength = std::sqrt(forward.x * forward.x + forward.z * forward.z);
@@ -116,4 +126,4 @@ void destroy() {
     nextRegistrationAttempt = {};
     registrationRetryDelay = std::chrono::seconds{5};
 }
-} // namespace BeatCam::Spectator
+}
