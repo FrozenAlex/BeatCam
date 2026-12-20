@@ -1,30 +1,13 @@
 # BeatCam
 
-Experimental Beat Saber spectator camera published through Meta's Virtual Camera Publisher.
-The camera is created when a main camera becomes available after startup. It is
-placed behind that initial view and then stays fixed in world position and
-orientation, regardless of later head movement or scene camera changes. It renders
-at any resolution, up to 60 FPS, only while a consumer is capturing it. It pauses frame
-submission when the main camera is unavailable, and retries failed publisher
-registration with a delay of 5–60 seconds.
+Creates a Virtual Camera so it can be used for live streaming, recording, Discord screensharing, etc.
 
-## Requirements and limitations
+## Requirements
 
 * Horizon OS v81 or newer. Meta documents Android API level 32 or newer for the
 	host app, plus the `horizonos.permission.CREATE_VIRTUAL_CAMERA` permission and
 	Horizon OS SDK declaration in the **Beat Saber APK's** Android manifest. See
 	[Meta's integration guide](https://github.com/oculus-samples/Unity-VirtualCameraPublisher/blob/52528d813f27c68c464572c04bce98a93d4bd2c4/com.meta.xr.virtualcamerapublisher/README.md).
-	The QMOD does not modify the APK manifest; verify the installed APK separately.
-* This prototype only attempts OpenGL ES 3. Vulkan requires Unity's native plugin
-	interface, which is not yet initialized by this mod. Other graphics APIs are
-	rejected with a log message.
-* The publisher depends on the system library `libhzos.meta.so`; availability and
-	Android linker namespace access from a mod-loaded library must be tested on-device.
-
-
-If the publisher library cannot load or registration fails, check the system's
-Horizon OS library access and the APK's manifest; no camera is published until a
-registration attempt succeeds. The game may need restarting after an APK change.
 
 ## Building
 

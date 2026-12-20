@@ -7,6 +7,13 @@
 #include <chrono>
 #include <cmath>
 
+#include "GlobalNamespace/BloomPrePass.hpp"
+#include "GlobalNamespace/BloomPrePassEffectContainerSO.hpp"
+#include "GlobalNamespace/BloomPrePassRenderDataSO.hpp"
+#include "GlobalNamespace/BloomPrePassRendererSO.hpp"
+#include "GlobalNamespace/FloatSO.hpp"
+#include "GlobalNamespace/MainEffectContainerSO.hpp"
+#include "GlobalNamespace/MainEffectController.hpp"
 #include "UnityEngine/Camera.hpp"
 #include "UnityEngine/CameraClearFlags.hpp"
 #include "UnityEngine/Color.hpp"
@@ -24,6 +31,10 @@ namespace {
 UnityW<UnityEngine::GameObject> spectatorObject;
 UnityW<UnityEngine::Camera> spectatorCamera;
 UnityW<UnityEngine::Camera> trackedCamera;
+UnityW<GlobalNamespace::MainEffectController> spectatorEffect;
+UnityW<GlobalNamespace::MainEffectController> sourceEffect;
+UnityW<GlobalNamespace::BloomPrePass> spectatorBloom;
+UnityW<GlobalNamespace::BloomPrePass> sourceBloom;
 Publisher publisher;
 bool hadTracking = false;
 bool poseLocked = false;
@@ -31,6 +42,131 @@ float forwardX = 0.0f;
 float forwardZ = 1.0f;
 std::chrono::steady_clock::time_point nextRegistrationAttempt{};
 std::chrono::seconds registrationRetryDelay{5};
+
+void logCameraEffects(UnityEngine::Camera* camera) {
+    UnityW<GlobalNamespace::BloomPrePass> bloom = camera->GetComponent<GlobalNamespace::BloomPrePass*>();
+    UnityW<GlobalNamespace::MainEffectController> effect = camera->GetComponent<GlobalNamespace::MainEffectController*>();
+    logger.info("Player camera effects: bloom prepass={}, enabled={}, mode={}, main effect={}, enabled={}",
+                static_cast<bool>(bloom), bloom ? bloom->get_enabled() : false,
+                bloom ? static_cast<int>(bloom->__cordl_internal_get__mode()) : -1,
+                static_cast<bool>(effect), effect ? effect->get_enabled() : false);
+    if (bloom) {
+        logger.info("Player bloom prepass configuration: renderer={}, effect container={}, render data={}",
+                    static_cast<bool>(bloom->__cordl_internal_get__bloomPrepassRenderer()),
+                    static_cast<bool>(bloom->__cordl_internal_get__bloomPrePassEffectContainer()),
+                    static_cast<bool>(bloom->__cordl_internal_get__bloomPrePassRenderData()));
+    }
+}
+
+void removeSpectatorBloom() {
+    if (spectatorBloom) {
+        spectatorBloom->set_enabled(false);
+        UnityEngine::Object::Destroy(spectatorBloom.ptr());
+    }
+    spectatorBloom = nullptr;
+    sourceBloom = nullptr;
+}
+
+void updateSpectatorBloom(UnityEngine::Camera* mainCamera) {
+    UnityW<GlobalNamespace::BloomPrePass> source = mainCamera->GetComponent<GlobalNamespace::BloomPrePass*>();
+    if (!source || !source->__cordl_internal_get__bloomPrepassRenderer() ||
+        !source->__cordl_internal_get__bloomPrePassEffectContainer()) {
+        if (spectatorBloom) {
+            logger.info("Removing spectator bloom prepass; source configuration unavailable");
+            removeSpectatorBloom();
+        }
+        return;
+    }
+
+    if (spectatorBloom && sourceBloom && sourceBloom.ptr() == source.ptr() &&
+        spectatorBloom->__cordl_internal_get__bloomPrepassRenderer() == source->__cordl_internal_get__bloomPrepassRenderer() &&
+        spectatorBloom->__cordl_internal_get__bloomPrePassEffectContainer() == source->__cordl_internal_get__bloomPrePassEffectContainer() &&
+        spectatorBloom->__cordl_internal_get__bloomPrePassRenderData() == source->__cordl_internal_get__bloomPrePassRenderData()) {
+        spectatorBloom->SetMode(source->__cordl_internal_get__mode());
+        if (spectatorBloom->get_enabled() != source->get_enabled()) {
+            spectatorBloom->set_enabled(source->get_enabled());
+        }
+        return;
+    }
+
+    if (spectatorBloom) {
+        // Unity destroys components at the end of the frame.
+        removeSpectatorBloom();
+        return;
+    }
+    sourceBloom = nullptr;
+    spectatorObject->SetActive(false);
+    auto* bloom = spectatorObject->AddComponent<GlobalNamespace::BloomPrePass*>();
+    if (!bloom) {
+        spectatorObject->SetActive(true);
+        logger.error("Failed to add spectator bloom prepass");
+        return;
+    }
+    bloom->set_enabled(false);
+    bloom->__cordl_internal_set__bloomPrepassRenderer(source->__cordl_internal_get__bloomPrepassRenderer());
+    bloom->__cordl_internal_set__bloomPrePassEffectContainer(source->__cordl_internal_get__bloomPrePassEffectContainer());
+    bloom->__cordl_internal_set__bloomPrePassRenderData(source->__cordl_internal_get__bloomPrePassRenderData());
+    bloom->SetMode(source->__cordl_internal_get__mode());
+    // Do not copy _renderData: it is initialized by each component at runtime.
+    bloom->set_enabled(source->get_enabled());
+    spectatorBloom = bloom;
+    sourceBloom = source;
+    spectatorObject->SetActive(true);
+    logger.info("Configured experimental spectator bloom prepass; shared renderer and effect assets may affect the player view");
+}
+
+void removeSpectatorEffect() {
+    if (spectatorEffect) {
+        spectatorEffect->set_enabled(false);
+        UnityEngine::Object::Destroy(spectatorEffect.ptr());
+    }
+    spectatorEffect = nullptr;
+    sourceEffect = nullptr;
+}
+
+void updateSpectatorEffect(UnityEngine::Camera* mainCamera) {
+    UnityW<GlobalNamespace::MainEffectController> source = mainCamera->GetComponent<GlobalNamespace::MainEffectController*>();
+    if (!source || !source->__cordl_internal_get__mainEffectContainer() || !source->__cordl_internal_get__fadeValue()) {
+        if (spectatorEffect) {
+            logger.info("Removing spectator main effect; source configuration unavailable");
+            removeSpectatorEffect();
+        }
+        return;
+    }
+
+    if (spectatorEffect && sourceEffect && sourceEffect.ptr() == source.ptr() &&
+        spectatorEffect->__cordl_internal_get__mainEffectContainer() == source->__cordl_internal_get__mainEffectContainer() &&
+        spectatorEffect->__cordl_internal_get__fadeValue() == source->__cordl_internal_get__fadeValue()) {
+        if (spectatorEffect->get_enabled() != source->get_enabled()) {
+            spectatorEffect->set_enabled(source->get_enabled());
+        }
+        return;
+    }
+
+    if (spectatorEffect) {
+        // Destroy is deferred until the end of the frame; don't attach a second
+        // effect while the previous controller and its image effect still exist.
+        removeSpectatorEffect();
+        return;
+    }
+    sourceEffect = nullptr;
+    // Prevent OnEnable from running until the new component has its own setup.
+    spectatorObject->SetActive(false);
+    auto* effect = spectatorObject->AddComponent<GlobalNamespace::MainEffectController*>();
+    if (!effect) {
+        spectatorObject->SetActive(true);
+        logger.error("Failed to add spectator main effect");
+        return;
+    }
+    effect->set_enabled(false);
+    effect->__cordl_internal_set__mainEffectContainer(source->__cordl_internal_get__mainEffectContainer());
+    effect->__cordl_internal_set__fadeValue(source->__cordl_internal_get__fadeValue());
+    effect->set_enabled(source->get_enabled());
+    spectatorEffect = effect;
+    sourceEffect = source;
+    spectatorObject->SetActive(true);
+    logger.info("Configured spectator main effect from the player camera");
+}
 }
 
 void update() {
@@ -40,6 +176,8 @@ void update() {
         if (hadTracking) {
             logger.info("Waiting for the main camera after a scene change");
             publisher.suspend(spectatorCamera ? spectatorCamera.ptr() : nullptr);
+            removeSpectatorBloom();
+            removeSpectatorEffect();
             hadTracking = false;
         }
         trackedCamera = nullptr;
@@ -54,6 +192,7 @@ void update() {
                     static_cast<int>(mainCamera->get_clearFlags()),
                     static_cast<bool>(UnityEngine::RenderSettings::get_skybox()),
                     static_cast<bool>(mainCamera->get_skyboxMaterial()));
+        logCameraEffects(mainCamera.ptr());
     }
 
     auto mainTransform = mainCamera->get_transform();
@@ -64,6 +203,8 @@ void update() {
 
     if (!spectatorCamera) {
         publisher.stop(nullptr);
+        removeSpectatorBloom();
+        removeSpectatorEffect();
         if (spectatorObject) UnityEngine::Object::Destroy(spectatorObject.ptr());
         poseLocked = false;
         auto* object = UnityEngine::GameObject::New_ctor("BeatCam Spectator");
@@ -87,6 +228,8 @@ void update() {
     spectatorCamera->set_depthTextureMode(mainCamera->get_depthTextureMode());
     spectatorCamera->set_fieldOfView(mainCamera->get_fieldOfView());
     spectatorCamera->set_clearFlags(mainCamera->get_clearFlags());
+    updateSpectatorEffect(mainCamera.ptr());
+    updateSpectatorBloom(mainCamera.ptr());
 
     if (!poseLocked) {
         auto head = mainTransform->get_position();
@@ -122,6 +265,8 @@ void update() {
 
 void destroy() {
     publisher.stop(spectatorCamera ? spectatorCamera.ptr() : nullptr);
+    removeSpectatorBloom();
+    removeSpectatorEffect();
     if (spectatorObject) UnityEngine::Object::Destroy(spectatorObject.ptr());
     spectatorObject = nullptr;
     spectatorCamera = nullptr;
