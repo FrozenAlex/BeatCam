@@ -79,7 +79,7 @@
       },
       {
         "id": "config-utils",
-        "versionRange": "^3.0.0",
+        "versionRange": "^2.0.3",
         "additionalData": {}
       },
       {
@@ -90,6 +90,11 @@
       {
         "id": "bsml",
         "versionRange": "^0.4.55",
+        "additionalData": {}
+      },
+      {
+        "id": "custom-types",
+        "versionRange": "^0.18.4",
         "additionalData": {}
       }
     ]
@@ -276,21 +281,16 @@
     {
       "dependency": {
         "id": "config-utils",
-        "versionRange": "=3.0.0",
+        "versionRange": "=2.0.3",
         "additionalData": {
           "headersOnly": true,
-          "soLink": "https://github.com/darknight1050/config-utils/releases/download/v3.0.0/libconfig-utils_test.so",
+          "soLink": "https://github.com/darknight1050/config-utils/releases/download/v2.0.3/libconfig-utils_test.so",
           "overrideSoName": "libconfig-utils_test.so",
-          "branchName": "version/v3_0_0",
-          "compileOptions": {
-            "cppFlags": [
-              "-DREFLECT_CPP_C_ARRAYS_OR_INHERITANCE"
-            ]
-          },
+          "branchName": "version/v2_0_3",
           "cmake": true
         }
       },
-      "version": "3.0.0"
+      "version": "2.0.3"
     },
     {
       "dependency": {

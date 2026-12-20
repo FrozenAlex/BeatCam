@@ -78,7 +78,7 @@
     },
     {
       "id": "config-utils",
-      "versionRange": "^3.0.0",
+      "versionRange": "^2.0.3",
       "additionalData": {}
     },
     {
@@ -89,6 +89,11 @@
     {
       "id": "bsml",
       "versionRange": "^0.4.55",
+      "additionalData": {}
+    },
+    {
+      "id": "custom-types",
+      "versionRange": "^0.18.4",
       "additionalData": {}
     }
   ]
