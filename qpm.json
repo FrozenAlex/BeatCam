@@ -75,6 +75,21 @@
       "id": "metacore",
       "versionRange": "^1.6.3",
       "additionalData": {}
+    },
+    {
+      "id": "config-utils",
+      "versionRange": "^3.0.0",
+      "additionalData": {}
+    },
+    {
+      "id": "reflectcpp",
+      "versionRange": "^0.25.0",
+      "additionalData": {}
+    },
+    {
+      "id": "bsml",
+      "versionRange": "^0.4.55",
+      "additionalData": {}
     }
   ]
 }

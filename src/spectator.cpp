@@ -2,6 +2,7 @@
 
 #include "main.hpp"
 #include "publisher.hpp"
+#include "config.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -242,7 +243,7 @@ void update() {
             forwardZ = forward.z / horizontalLength;
         }
         auto* transform = spectatorObject->get_transform().ptr();
-        transform->set_position(UnityEngine::Vector3(head.x - 2.5f * forwardX, head.y + 0.25f, head.z - 2.5f * forwardZ));
+        transform->set_position(UnityEngine::Vector3(head.x - getConfig().CameraPosition.GetValue().x * forwardX, head.y + getConfig().CameraPosition.GetValue().y, head.z - getConfig().CameraPosition.GetValue().z * forwardZ));
         transform->LookAt(UnityEngine::Vector3(head.x + 3.0f * forwardX, head.y, head.z + 3.0f * forwardZ));
         poseLocked = true;
         logger.info("Locked spectator camera world pose");
