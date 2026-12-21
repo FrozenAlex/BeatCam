@@ -12,6 +12,7 @@ namespace BeatCam {
 
 class Publisher {
 public:
+    bool configure(UnityEngine::Camera* camera);
     bool start(UnityEngine::Camera* camera);
     void update(UnityEngine::Camera* camera);
     void suspend(UnityEngine::Camera* camera);
@@ -36,11 +37,13 @@ private:
     SetTexture setTexture = nullptr;
     GetRenderEvent getRenderEvent = nullptr;
     uint32_t textures[2] = {};
+    int captureResolution = -1;
+    int captureFps = 0;
     bool registered = false;
     bool capturing = false;
     bool pendingFrame = false;
     int frameIndex = 0;
-    std::chrono::steady_clock::time_point lastRender{};
+    std::chrono::steady_clock::time_point nextRender{};
     std::chrono::steady_clock::time_point nextTextureRetry{};
 };
 

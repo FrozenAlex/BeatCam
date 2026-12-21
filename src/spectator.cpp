@@ -217,7 +217,6 @@ void update() {
         camera->set_enabled(false);
         camera->set_stereoTargetEye(UnityEngine::StereoTargetEyeMask::None);
         camera->set_clearFlags(mainCamera->get_clearFlags());
-        camera->set_fieldOfView(70.0f);
         spectatorObject = object;
         spectatorCamera = camera;
         logger.info("Created spectator camera");
@@ -230,7 +229,7 @@ void update() {
     spectatorCamera->set_farClipPlane(mainCamera->get_farClipPlane());
     spectatorCamera->set_cullingMask(mainCamera->get_cullingMask());
     spectatorCamera->set_depthTextureMode(mainCamera->get_depthTextureMode());
-    spectatorCamera->set_fieldOfView(mainCamera->get_fieldOfView());
+    spectatorCamera->set_fieldOfView(std::clamp(getConfig().CameraFOV.GetValue(), 1.0f, 179.0f));
     spectatorCamera->set_clearFlags(mainCamera->get_clearFlags());
     updateSpectatorEffect(mainCamera.ptr());
     updateSpectatorBloom(mainCamera.ptr());
@@ -269,6 +268,10 @@ void update() {
     transform->LookAt(UnityEngine::Vector3(
         anchor.x + 3.0f * forwardX, anchor.y, anchor.z + 3.0f * forwardZ));
 
+    if (publisher.configure(spectatorCamera.ptr())) {
+        nextRegistrationAttempt = {};
+        registrationRetryDelay = std::chrono::seconds{5};
+    }
     auto now = std::chrono::steady_clock::now();
     if (!publisher.isRegistered() && now >= nextRegistrationAttempt) {
         if (publisher.start(spectatorCamera.ptr())) {

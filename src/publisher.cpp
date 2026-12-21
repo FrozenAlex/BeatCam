@@ -1,5 +1,6 @@
 #include "publisher.hpp"
 
+#include "config.hpp"
 #include "main.hpp"
 #include "scotland2/shared/modloader.h"
 #include "beatsaber-hook/shared/utils/il2cpp-functions.hpp"
@@ -20,9 +21,6 @@
 namespace BeatCam {
 namespace {
 constexpr int cameraId = 1;
-constexpr int captureWidth = 1280;
-constexpr int captureHeight = 720;
-constexpr int captureFps = 60;
 }
 
 UnityEngine::RenderTexture* Publisher::texture(int index) {
@@ -31,6 +29,7 @@ UnityEngine::RenderTexture* Publisher::texture(int index) {
 }
 
 bool Publisher::ensureTextures(bool& recreated) {
+    const auto& resolution = captureResolutions[captureResolution];
     for (int i = 0; i < 2; ++i) {
         UnityW<UnityEngine::RenderTexture> rt = texture(i);
         if (!rt) {
@@ -38,7 +37,7 @@ bool Publisher::ensureTextures(bool& recreated) {
                 il2cpp_functions::gchandle_free(textures[i]);
                 textures[i] = 0;
             }
-            auto* created = UnityEngine::RenderTexture::New_ctor(captureWidth, captureHeight, 0, UnityEngine::RenderTextureFormat::ARGB32);
+            auto* created = UnityEngine::RenderTexture::New_ctor(resolution.width, resolution.height, 0, UnityEngine::RenderTextureFormat::ARGB32);
             if (!created) return false;
             // A GC handle alone does not prevent Unity's unused-asset unloading.
             created->set_hideFlags(UnityEngine::HideFlags::DontUnloadUnusedAsset);
@@ -109,21 +108,34 @@ bool Publisher::initialize() {
     return true;
 }
 
+bool Publisher::configure(UnityEngine::Camera* camera) {
+    const int resolution = configuredCaptureResolution();
+    const int fps = configuredCaptureFps();
+    if (resolution == captureResolution && fps == captureFps) return false;
+    if (registered && (capturing || isCapturing(cameraId))) return false;
+
+    stop(camera);
+    captureResolution = resolution;
+    captureFps = fps;
+    return true;
+}
+
 bool Publisher::start(UnityEngine::Camera* camera) {
     if (registered) return true;
-    if (!initialize()) return false;
+    if (captureResolution < 0 || !initialize()) return false;
     bool recreated = false;
     if (!ensureTextures(recreated)) {
         stop(camera);
         return false;
     }
-    if (!registerCamera(cameraId, captureWidth, captureHeight, captureFps, "Spectator", nullptr)) {
+    const auto& resolution = captureResolutions[captureResolution];
+    if (!registerCamera(cameraId, resolution.width, resolution.height, captureFps, "Spectator", nullptr)) {
         logger.error("Failed to register spectator camera; check APK permission and Horizon OS logs");
         stop(camera);
         return false;
     }
     registered = true;
-    logger.info("Registered spectator virtual camera at {}x{} {}fps", captureWidth, captureHeight, captureFps);
+    logger.info("Registered spectator virtual camera at {}x{} {}fps", resolution.width, resolution.height, captureFps);
     return true;
 }
 
@@ -152,7 +164,7 @@ void Publisher::update(UnityEngine::Camera* camera) {
     if (!capturing) {
         capturing = true;
         pendingFrame = false;
-        lastRender = {};
+        nextRender = now;
         logger.info("Spectator capture started");
         return;
     }
@@ -169,10 +181,14 @@ void Publisher::update(UnityEngine::Camera* camera) {
         UnityEngine::GL::IssuePluginEvent(System::IntPtr(cordl_internals::Ptr<void>(callback)), 0);
         pendingFrame = false;
     }
-    if (now - lastRender >= std::chrono::duration<double>(1.0 / captureFps)) {
+    if (now >= nextRender) {
         camera->set_targetTexture(texture(draw));
         camera->Render();
-        lastRender = now;
+        const auto frameInterval = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(1.0 / captureFps));
+        // Keep cadence across Unity updates, but skip missed frames after a stall.
+        if (now - nextRender >= frameInterval) nextRender = now;
+        nextRender += frameInterval;
         pendingFrame = true;
     } else {
         camera->set_targetTexture(nullptr);
@@ -185,7 +201,7 @@ void Publisher::suspend(UnityEngine::Camera* camera) {
     // stays registered, so it remains selectable while tracking is unavailable.
     capturing = false;
     pendingFrame = false;
-    lastRender = {};
+    nextRender = {};
     if (camera) camera->set_targetTexture(nullptr);
 }
 
