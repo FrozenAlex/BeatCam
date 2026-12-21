@@ -48,7 +48,7 @@ bool Publisher::ensureTextures(bool& recreated) {
                 return false;
             }
             rt = created;
-            rt->set_depthStencilFormat(UnityEngine::Experimental::Rendering::GraphicsFormat::D16_UNorm);
+            rt->set_depthStencilFormat(UnityEngine::Experimental::Rendering::GraphicsFormat::D24_UNorm_S8_UInt);
             recreated = true;
         }
         if (!rt->IsCreated()) {

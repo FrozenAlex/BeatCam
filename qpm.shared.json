@@ -46,23 +46,6 @@
     },
     "dependencies": [
       {
-        "id": "mod-scripts",
-        "versionRange": "^1.0.2",
-        "additionalData": {}
-      },
-      {
-        "id": "scotland2",
-        "versionRange": "^0.1.7",
-        "additionalData": {
-          "includeQmod": false
-        }
-      },
-      {
-        "id": "paper2_scotland2",
-        "versionRange": "^4.8.0",
-        "additionalData": {}
-      },
-      {
         "id": "beatsaber-hook",
         "versionRange": "^6.4.2",
         "additionalData": {}
@@ -73,8 +56,8 @@
         "additionalData": {}
       },
       {
-        "id": "metacore",
-        "versionRange": "^1.6.3",
+        "id": "bsml",
+        "versionRange": "^0.4.55",
         "additionalData": {}
       },
       {
@@ -83,19 +66,36 @@
         "additionalData": {}
       },
       {
+        "id": "custom-types",
+        "versionRange": "^0.18.4",
+        "additionalData": {}
+      },
+      {
+        "id": "metacore",
+        "versionRange": "^1.6.3",
+        "additionalData": {}
+      },
+      {
+        "id": "mod-scripts",
+        "versionRange": "^1.0.2",
+        "additionalData": {}
+      },
+      {
+        "id": "paper2_scotland2",
+        "versionRange": "^4.8.0",
+        "additionalData": {}
+      },
+      {
         "id": "reflectcpp",
         "versionRange": "^0.25.0",
         "additionalData": {}
       },
       {
-        "id": "bsml",
-        "versionRange": "^0.4.55",
-        "additionalData": {}
-      },
-      {
-        "id": "custom-types",
-        "versionRange": "^0.18.4",
-        "additionalData": {}
+        "id": "scotland2",
+        "versionRange": "^0.1.7",
+        "additionalData": {
+          "includeQmod": false
+        }
       }
     ]
   },

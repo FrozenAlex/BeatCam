@@ -32,13 +32,15 @@ namespace {
 UnityW<UnityEngine::GameObject> spectatorObject;
 UnityW<UnityEngine::Camera> spectatorCamera;
 UnityW<UnityEngine::Camera> trackedCamera;
+UnityW<UnityEngine::Transform> poseParent;
 UnityW<GlobalNamespace::MainEffectController> spectatorEffect;
 UnityW<GlobalNamespace::MainEffectController> sourceEffect;
 UnityW<GlobalNamespace::BloomPrePass> spectatorBloom;
 UnityW<GlobalNamespace::BloomPrePass> sourceBloom;
 Publisher publisher;
 bool hadTracking = false;
-bool poseLocked = false;
+bool hasPoseAnchor = false;
+UnityEngine::Vector3 poseAnchor{};
 float forwardX = 0.0f;
 float forwardZ = 1.0f;
 std::chrono::steady_clock::time_point nextRegistrationAttempt{};
@@ -188,6 +190,7 @@ void update() {
         if (hadTracking) publisher.suspend(spectatorCamera ? spectatorCamera.ptr() : nullptr);
         trackedCamera = mainCamera;
         hadTracking = true;
+        hasPoseAnchor = false;
         logger.info("Following the current main camera");
         logger.info("Background diagnostics: main camera clear flags={}, scene skybox={}, main camera skybox={}",
                     static_cast<int>(mainCamera->get_clearFlags()),
@@ -207,7 +210,7 @@ void update() {
         removeSpectatorBloom();
         removeSpectatorEffect();
         if (spectatorObject) UnityEngine::Object::Destroy(spectatorObject.ptr());
-        poseLocked = false;
+        hasPoseAnchor = false;
         auto* object = UnityEngine::GameObject::New_ctor("BeatCam Spectator");
         UnityEngine::Object::DontDestroyOnLoad(object);
         auto* camera = object->AddComponent<UnityEngine::Camera*>();
@@ -232,22 +235,39 @@ void update() {
     updateSpectatorEffect(mainCamera.ptr());
     updateSpectatorBloom(mainCamera.ptr());
 
-    if (!poseLocked) {
-        auto head = mainTransform->get_position();
+    auto parent = mainTransform->get_parent();
+    if (!parent) parent = nullptr;
+    // Compare identity only: menu cameras can lack a parent, and the previous parent may have been destroyed.
+    const bool needsAnchor = !hasPoseAnchor || poseParent.unsafePtr() != parent.unsafePtr();
+    if (needsAnchor) {
+        // Custom maps can move or reparent the headset's tracking space.
+        // Sample the head position in that space once to keep room-scale motion out of the feed.
+        poseAnchor = parent ? mainTransform->get_localPosition() : mainTransform->get_position();
+        poseParent = parent;
+        hasPoseAnchor = true;
+        forwardX = 0.0f;
+        forwardZ = 1.0f;
+    }
 
-        auto root = mainTransform->get_root();
-        auto forward = root ? root->get_forward() : mainTransform->get_forward();
+    if (parent || needsAnchor) {
+        auto forward = parent ? parent->get_forward() : mainTransform->get_forward();
         float horizontalLength = std::sqrt(forward.x * forward.x + forward.z * forward.z);
         if (horizontalLength > 0.001f) {
             forwardX = forward.x / horizontalLength;
             forwardZ = forward.z / horizontalLength;
         }
-        auto* transform = spectatorObject->get_transform().ptr();
-        transform->set_position(UnityEngine::Vector3(head.x - getConfig().CameraPosition.GetValue().x * forwardX, head.y + getConfig().CameraPosition.GetValue().y, head.z - getConfig().CameraPosition.GetValue().z * forwardZ));
-        transform->LookAt(UnityEngine::Vector3(head.x + 3.0f * forwardX, head.y, head.z + 3.0f * forwardZ));
-        poseLocked = true;
-        logger.info("Locked spectator camera world pose");
     }
+
+    const auto anchor = parent ? parent->TransformPoint(poseAnchor) : poseAnchor;
+    const auto cameraPosition = getConfig().CameraPosition.GetValue();
+    auto transform = spectatorObject->get_transform();
+    // Apply right, up, and backward offsets relative to the tracking space's heading.
+    transform->set_position(UnityEngine::Vector3(
+        anchor.x + cameraPosition.x * forwardZ - cameraPosition.z * forwardX,
+        anchor.y + cameraPosition.y,
+        anchor.z - cameraPosition.x * forwardX - cameraPosition.z * forwardZ));
+    transform->LookAt(UnityEngine::Vector3(
+        anchor.x + 3.0f * forwardX, anchor.y, anchor.z + 3.0f * forwardZ));
 
     auto now = std::chrono::steady_clock::now();
     if (!publisher.isRegistered() && now >= nextRegistrationAttempt) {
@@ -272,8 +292,9 @@ void destroy() {
     spectatorObject = nullptr;
     spectatorCamera = nullptr;
     trackedCamera = nullptr;
+    poseParent = nullptr;
     hadTracking = false;
-    poseLocked = false;
+    hasPoseAnchor = false;
     nextRegistrationAttempt = {};
     registrationRetryDelay = std::chrono::seconds{5};
 }
