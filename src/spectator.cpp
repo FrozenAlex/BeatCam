@@ -1,5 +1,6 @@
 #include "spectator.hpp"
 
+#include "UI/ui.hpp"
 #include "main.hpp"
 #include "publisher.hpp"
 #include "config.hpp"
@@ -176,6 +177,7 @@ void update() {
     // Reacquire each frame so scene transitions cannot leave a stale camera reference.
     auto mainCamera = UnityEngine::Camera::get_main();
     if (!mainCamera) {
+        Settings::updateCameraPreview(nullptr);
         if (hadTracking) {
             logger.info("Waiting for the main camera after a scene change");
             publisher.suspend(spectatorCamera ? spectatorCamera.ptr() : nullptr);
@@ -201,6 +203,7 @@ void update() {
 
     auto mainTransform = mainCamera->get_transform();
     if (!mainTransform) {
+        Settings::updateCameraPreview(nullptr);
         publisher.suspend(spectatorCamera ? spectatorCamera.ptr() : nullptr);
         return;
     }
@@ -268,6 +271,7 @@ void update() {
     transform->LookAt(UnityEngine::Vector3(
         anchor.x + 3.0f * forwardX, anchor.y, anchor.z + 3.0f * forwardZ));
 
+    Settings::updateCameraPreview(spectatorCamera.ptr());
     if (publisher.configure(spectatorCamera.ptr())) {
         nextRegistrationAttempt = {};
         registrationRetryDelay = std::chrono::seconds{5};
@@ -288,6 +292,7 @@ void update() {
 }
 
 void destroy() {
+    Settings::updateCameraPreview(nullptr);
     publisher.stop(spectatorCamera ? spectatorCamera.ptr() : nullptr);
     removeSpectatorBloom();
     removeSpectatorEffect();
