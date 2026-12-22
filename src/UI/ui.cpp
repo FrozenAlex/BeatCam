@@ -1,12 +1,12 @@
 #include "ui.hpp"
 
 #include "bsml/shared/BSML.hpp"
-#include "bsml/shared/Helpers/getters.hpp"
 #include "config.hpp"
 
 #include <chrono>
 
 #include "UnityEngine/Camera.hpp"
+#include "UnityEngine/Color.hpp"
 #include "UnityEngine/Experimental/Rendering/GraphicsFormat.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/HideFlags.hpp"
@@ -19,16 +19,29 @@
 
 namespace {
 SafePtrUnity<HMUI::ViewController> settingsView;
+SafePtrUnity<UnityEngine::GameObject> previewFrame;
 SafePtrUnity<UnityEngine::UI::RawImage> previewImage;
 std::array<SafePtrUnity<UnityEngine::RenderTexture>, 2> previewTextures;
 std::size_t previewBuffer = 0;
 std::chrono::steady_clock::time_point nextPreviewFrame{};
 
+void addPreviewEdge(UnityEngine::RectTransform* parent, UnityEngine::Vector2 anchorMin, UnityEngine::Vector2 anchorMax,
+                    UnityEngine::Vector2 offsetMin, UnityEngine::Vector2 offsetMax) {
+    auto* edgeObject = UnityEngine::GameObject::New_ctor("BeatCam Preview Edge");
+    auto* edge = edgeObject->AddComponent<UnityEngine::UI::RawImage*>();
+    edge->set_color({0.72f, 0.76f, 0.82f, 1.0f});
+    edge->set_raycastTarget(false);
+    auto rect = edge->get_rectTransform();
+    rect->SetParent(parent, false);
+    rect->set_anchorMin(anchorMin);
+    rect->set_anchorMax(anchorMax);
+    rect->set_offsetMin(offsetMin);
+    rect->set_offsetMax(offsetMax);
+}
+
 void hidePreview() {
-    if (previewImage && previewImage->get_gameObject()->get_activeSelf()) {
-        previewImage->get_gameObject()->SetActive(false);
-        previewImage->set_texture(nullptr);
-    }
+    if (previewFrame) previewFrame->SetActive(false);
+    if (previewImage) previewImage->set_texture(nullptr);
     for (auto& texture : previewTextures) {
         if (texture) {
             texture->Release();
@@ -41,7 +54,7 @@ void hidePreview() {
 }
 
 void BeatCam::Settings::updateCameraPreview(UnityEngine::Camera* camera) {
-    if (!camera || !getConfig().ShowCameraPreview.GetValue() || !settingsView || !previewImage ||
+    if (!camera || !getConfig().ShowCameraPreview.GetValue() || !settingsView || !previewFrame || !previewImage ||
         !settingsView->get_isActivated() || !settingsView->get_isInViewControllerHierarchy() ||
         !settingsView->get_gameObject()->get_activeInHierarchy()) {
         if (nextPreviewFrame != std::chrono::steady_clock::time_point{}) hidePreview();
@@ -72,8 +85,7 @@ void BeatCam::Settings::updateCameraPreview(UnityEngine::Camera* camera) {
     camera->set_targetTexture(previousTarget ? previousTarget.ptr() : nullptr);
 
     previewImage->set_texture(texture.ptr());
-    auto imageObject = previewImage->get_gameObject();
-    if (!imageObject->get_activeSelf()) imageObject->SetActive(true);
+    if (!previewFrame->get_activeSelf()) previewFrame->SetActive(true);
     previewBuffer = 1 - previewBuffer;
 }
 
@@ -87,17 +99,34 @@ void DidActivate(HMUI::ViewController* self, bool firstActivation, bool, bool) {
     hidePreview();
     settingsView = self;
     AddConfigValueToggle(container, getConfig().ShowCameraPreview);
+
+    constexpr float borderWidth = 0.5f;
+    System::Type* rectTransformType = csTypeOf(UnityEngine::RectTransform*);
+    auto* frameObject = UnityEngine::GameObject::New_ctor(
+        "BeatCam Preview Frame", ArrayW<System::Type*>{rectTransformType});
+    frameObject->SetActive(false);
+    auto* frameRect = frameObject->GetComponent<UnityEngine::RectTransform*>();
+    frameRect->SetParent(container->get_transform().ptr(), false);
+    frameRect->set_sizeDelta({49.0f, 28.0f});
+    auto* layout = frameObject->AddComponent<UnityEngine::UI::LayoutElement*>();
+    layout->set_preferredWidth(49.0f);
+    layout->set_preferredHeight(28.0f);
+    previewFrame = frameObject;
+
+    addPreviewEdge(frameRect, {0, 1}, {1, 1}, {0, -borderWidth}, {0, 0});
+    addPreviewEdge(frameRect, {0, 0}, {1, 0}, {0, 0}, {0, borderWidth});
+    addPreviewEdge(frameRect, {0, 0}, {0, 1}, {0, 0}, {borderWidth, 0});
+    addPreviewEdge(frameRect, {1, 0}, {1, 1}, {-borderWidth, 0}, {0, 0});
+
     auto* imageObject = UnityEngine::GameObject::New_ctor("BeatCam Camera Preview");
-    imageObject->SetActive(false);
     auto* image = imageObject->AddComponent<UnityEngine::UI::RawImage*>();
-    image->set_material(BSML::Helpers::GetUINoGlowMat());
     image->set_raycastTarget(false);
     auto rect = image->get_rectTransform();
-    rect->SetParent(container->get_transform().ptr(), false);
-    rect->set_sizeDelta({48.0f, 27.0f});
-    auto* layout = imageObject->AddComponent<UnityEngine::UI::LayoutElement*>();
-    layout->set_preferredWidth(48.0f);
-    layout->set_preferredHeight(27.0f);
+    rect->SetParent(frameRect, false);
+    rect->set_anchorMin({0.0f, 0.0f});
+    rect->set_anchorMax({1.0f, 1.0f});
+    rect->set_offsetMin({borderWidth, borderWidth});
+    rect->set_offsetMax({-borderWidth, -borderWidth});
     previewImage = image;
 
     AddConfigValueIncrementVector3(container, getConfig().CameraPosition, 2, 0.05f);

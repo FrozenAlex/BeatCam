@@ -19,6 +19,7 @@ extern "C" __attribute__((visibility("default"))) void setup(CModInfo* info) noe
 extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     il2cpp_functions::Init();
     getConfig().Init(modInfo);
+    BeatCam::Spectator::installRotationTracking();
     MetaCore::Engine::ScheduleOnUpdate(BeatCam::Spectator::update);
     BSML::Init();
     // Parameters: (title, method, show ok/cancel buttons)

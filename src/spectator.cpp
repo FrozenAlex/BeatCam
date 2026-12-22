@@ -4,15 +4,18 @@
 #include "main.hpp"
 #include "publisher.hpp"
 #include "config.hpp"
+#include "beatsaber-hook/shared/utils/hooking.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <numbers>
 
 #include "GlobalNamespace/BloomPrePass.hpp"
 #include "GlobalNamespace/BloomPrePassEffectContainerSO.hpp"
 #include "GlobalNamespace/BloomPrePassRenderDataSO.hpp"
 #include "GlobalNamespace/BloomPrePassRendererSO.hpp"
+#include "GlobalNamespace/EnvironmentSpawnRotation.hpp"
 #include "GlobalNamespace/FloatSO.hpp"
 #include "GlobalNamespace/MainEffectContainerSO.hpp"
 #include "GlobalNamespace/MainEffectController.hpp"
@@ -38,6 +41,7 @@ UnityW<GlobalNamespace::MainEffectController> spectatorEffect;
 UnityW<GlobalNamespace::MainEffectController> sourceEffect;
 UnityW<GlobalNamespace::BloomPrePass> spectatorBloom;
 UnityW<GlobalNamespace::BloomPrePass> sourceBloom;
+SafePtrUnity<GlobalNamespace::EnvironmentSpawnRotation> laneRotation;
 Publisher publisher;
 bool hadTracking = false;
 bool hasPoseAnchor = false;
@@ -46,6 +50,21 @@ float forwardX = 0.0f;
 float forwardZ = 1.0f;
 std::chrono::steady_clock::time_point nextRegistrationAttempt{};
 std::chrono::seconds registrationRetryDelay{5};
+
+MAKE_HOOK_MATCH(TrackLaneRotation, &GlobalNamespace::EnvironmentSpawnRotation::OnEnable,
+                void, GlobalNamespace::EnvironmentSpawnRotation* self) {
+    TrackLaneRotation(self);
+    laneRotation = self;
+}
+
+float currentLaneYaw() {
+    if (laneRotation && laneRotation->get_isActiveAndEnabled()) {
+        // The game smooths the current angle toward the next lane's target angle.
+        return laneRotation->__cordl_internal_get__currentRotation();
+    }
+    laneRotation.clear();
+    return 0.0f;
+}
 
 void logCameraEffects(UnityEngine::Camera* camera) {
     UnityW<GlobalNamespace::BloomPrePass> bloom = camera->GetComponent<GlobalNamespace::BloomPrePass*>();
@@ -173,6 +192,10 @@ void updateSpectatorEffect(UnityEngine::Camera* mainCamera) {
 }
 }
 
+void installRotationTracking() {
+    INSTALL_HOOK(logger, TrackLaneRotation);
+}
+
 void update() {
     // Reacquire each frame so scene transitions cannot leave a stale camera reference.
     auto mainCamera = UnityEngine::Camera::get_main();
@@ -260,16 +283,27 @@ void update() {
         }
     }
 
+    float headingX = forwardX;
+    float headingZ = forwardZ;
+    const float laneYaw = currentLaneYaw();
+    if (laneYaw != 0.0f && std::isfinite(laneYaw)) {
+        const float radians = laneYaw * (std::numbers::pi_v<float> / 180.0f);
+        const float sinYaw = std::sin(radians);
+        const float cosYaw = std::cos(radians);
+        headingX = forwardX * cosYaw + forwardZ * sinYaw;
+        headingZ = forwardZ * cosYaw - forwardX * sinYaw;
+    }
+
     const auto anchor = parent ? parent->TransformPoint(poseAnchor) : poseAnchor;
     const auto cameraPosition = getConfig().CameraPosition.GetValue();
     auto transform = spectatorObject->get_transform();
-    // Apply right, up, and backward offsets relative to the tracking space's heading.
+    // Orbit the same anchor so the configured offsets and aim follow the lane together.
     transform->set_position(UnityEngine::Vector3(
-        anchor.x + cameraPosition.x * forwardZ - cameraPosition.z * forwardX,
+        anchor.x + cameraPosition.x * headingZ - cameraPosition.z * headingX,
         anchor.y + cameraPosition.y,
-        anchor.z - cameraPosition.x * forwardX - cameraPosition.z * forwardZ));
+        anchor.z - cameraPosition.x * headingX - cameraPosition.z * headingZ));
     transform->LookAt(UnityEngine::Vector3(
-        anchor.x + 3.0f * forwardX, anchor.y, anchor.z + 3.0f * forwardZ));
+        anchor.x + 3.0f * headingX, anchor.y, anchor.z + 3.0f * headingZ));
 
     Settings::updateCameraPreview(spectatorCamera.ptr());
     if (publisher.configure(spectatorCamera.ptr())) {
@@ -301,6 +335,7 @@ void destroy() {
     spectatorCamera = nullptr;
     trackedCamera = nullptr;
     poseParent = nullptr;
+    laneRotation.clear();
     hadTracking = false;
     hasPoseAnchor = false;
     nextRegistrationAttempt = {};
