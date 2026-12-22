@@ -166,7 +166,6 @@ void Publisher::update(UnityEngine::Camera* camera) {
         pendingFrame = false;
         nextRender = now;
         logger.info("Spectator capture started");
-        return;
     }
     int draw = frameIndex % 2;
     if (pendingFrame) {

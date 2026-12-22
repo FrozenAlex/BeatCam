@@ -11,14 +11,16 @@
 #include <cmath>
 #include <numbers>
 
+#include "GlobalNamespace/BeatmapObjectSpawnController.hpp"
 #include "GlobalNamespace/BloomPrePass.hpp"
 #include "GlobalNamespace/BloomPrePassEffectContainerSO.hpp"
 #include "GlobalNamespace/BloomPrePassRenderDataSO.hpp"
 #include "GlobalNamespace/BloomPrePassRendererSO.hpp"
-#include "GlobalNamespace/EnvironmentSpawnRotation.hpp"
 #include "GlobalNamespace/FloatSO.hpp"
 #include "GlobalNamespace/MainEffectContainerSO.hpp"
 #include "GlobalNamespace/MainEffectController.hpp"
+#include "GlobalNamespace/NoteMovement.hpp"
+#include "GlobalNamespace/NoteSpawnData.hpp"
 #include "UnityEngine/Camera.hpp"
 #include "UnityEngine/CameraClearFlags.hpp"
 #include "UnityEngine/Color.hpp"
@@ -27,6 +29,7 @@
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/RenderSettings.hpp"
 #include "UnityEngine/StereoTargetEyeMask.hpp"
+#include "UnityEngine/Time.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/Vector3.hpp"
 
@@ -41,7 +44,10 @@ UnityW<GlobalNamespace::MainEffectController> spectatorEffect;
 UnityW<GlobalNamespace::MainEffectController> sourceEffect;
 UnityW<GlobalNamespace::BloomPrePass> spectatorBloom;
 UnityW<GlobalNamespace::BloomPrePass> sourceBloom;
-SafePtrUnity<GlobalNamespace::EnvironmentSpawnRotation> laneRotation;
+SafePtrUnity<GlobalNamespace::BeatmapObjectSpawnController> laneSpawner;
+float laneYaw = 0.0f;
+float targetLaneYaw = 0.0f;
+bool loggedLaneTurn = false;
 Publisher publisher;
 bool hadTracking = false;
 bool hasPoseAnchor = false;
@@ -51,19 +57,42 @@ float forwardZ = 1.0f;
 std::chrono::steady_clock::time_point nextRegistrationAttempt{};
 std::chrono::seconds registrationRetryDelay{5};
 
-MAKE_HOOK_MATCH(TrackLaneRotation, &GlobalNamespace::EnvironmentSpawnRotation::OnEnable,
-                void, GlobalNamespace::EnvironmentSpawnRotation* self) {
-    TrackLaneRotation(self);
-    laneRotation = self;
+MAKE_HOOK_MATCH(StartLaneTracking, &GlobalNamespace::BeatmapObjectSpawnController::Start,
+                void, GlobalNamespace::BeatmapObjectSpawnController* self) {
+    laneSpawner = self;
+    laneYaw = 0.0f;
+    targetLaneYaw = 0.0f;
+    loggedLaneTurn = false;
+    StartLaneTracking(self);
+}
+
+MAKE_HOOK_MATCH(TrackNoteMovement, &GlobalNamespace::NoteMovement::Init, void,
+                GlobalNamespace::NoteMovement* self, float noteTime, float worldRotation,
+                ByRef<GlobalNamespace::NoteSpawnData> spawnData, float flipYSide, float endRotation,
+                bool rotateTowardsPlayer, bool useRandomRotation) {
+    TrackNoteMovement(self, noteTime, worldRotation, spawnData, flipYSide, endRotation, rotateTowardsPlayer, useRandomRotation);
+    if (!laneSpawner || !std::isfinite(worldRotation)) return;
+
+    targetLaneYaw = std::remainder(worldRotation, 360.0f);
+    if (!loggedLaneTurn && targetLaneYaw != 0.0f) {
+        logger.info("Following note movement lane rotation: {} degrees at song time {}", targetLaneYaw, noteTime);
+        loggedLaneTurn = true;
+    }
 }
 
 float currentLaneYaw() {
-    if (laneRotation && laneRotation->get_isActiveAndEnabled()) {
-        // The game smooths the current angle toward the next lane's target angle.
-        return laneRotation->__cordl_internal_get__currentRotation();
+    if (!laneSpawner) {
+        laneSpawner.clear();
+        return 0.0f;
     }
-    laneRotation.clear();
-    return 0.0f;
+    const float turn = std::remainder(targetLaneYaw - laneYaw, 360.0f);
+    if (std::abs(turn) < 0.1f) {
+        laneYaw = targetLaneYaw;
+    } else {
+        const float blend = 1.0f - std::exp(-12.0f * UnityEngine::Time::get_unscaledDeltaTime());
+        laneYaw += turn * blend;
+    }
+    return laneYaw;
 }
 
 void logCameraEffects(UnityEngine::Camera* camera) {
@@ -193,7 +222,8 @@ void updateSpectatorEffect(UnityEngine::Camera* mainCamera) {
 }
 
 void installRotationTracking() {
-    INSTALL_HOOK(logger, TrackLaneRotation);
+    INSTALL_HOOK(logger, StartLaneTracking);
+    INSTALL_HOOK(logger, TrackNoteMovement);
 }
 
 void update() {
@@ -242,7 +272,6 @@ void update() {
         auto* camera = object->AddComponent<UnityEngine::Camera*>();
         camera->set_enabled(false);
         camera->set_stereoTargetEye(UnityEngine::StereoTargetEyeMask::None);
-        camera->set_clearFlags(mainCamera->get_clearFlags());
         spectatorObject = object;
         spectatorCamera = camera;
         logger.info("Created spectator camera");
@@ -256,7 +285,11 @@ void update() {
     spectatorCamera->set_cullingMask(mainCamera->get_cullingMask());
     spectatorCamera->set_depthTextureMode(mainCamera->get_depthTextureMode());
     spectatorCamera->set_fieldOfView(std::clamp(getConfig().CameraFOV.GetValue(), 1.0f, 179.0f));
-    spectatorCamera->set_clearFlags(mainCamera->get_clearFlags());
+    const auto clearFlags = mainCamera->get_clearFlags();
+    // The offscreen spectator has no earlier camera pass to initialize its color buffer.
+    spectatorCamera->set_clearFlags(
+        clearFlags == UnityEngine::CameraClearFlags::Depth || clearFlags == UnityEngine::CameraClearFlags::Nothing
+            ? UnityEngine::CameraClearFlags::SolidColor : clearFlags);
     updateSpectatorEffect(mainCamera.ptr());
     updateSpectatorBloom(mainCamera.ptr());
 
@@ -285,9 +318,9 @@ void update() {
 
     float headingX = forwardX;
     float headingZ = forwardZ;
-    const float laneYaw = currentLaneYaw();
-    if (laneYaw != 0.0f && std::isfinite(laneYaw)) {
-        const float radians = laneYaw * (std::numbers::pi_v<float> / 180.0f);
+    const float laneAngle = currentLaneYaw();
+    if (laneAngle != 0.0f) {
+        const float radians = laneAngle * (std::numbers::pi_v<float> / 180.0f);
         const float sinYaw = std::sin(radians);
         const float cosYaw = std::cos(radians);
         headingX = forwardX * cosYaw + forwardZ * sinYaw;
@@ -335,7 +368,7 @@ void destroy() {
     spectatorCamera = nullptr;
     trackedCamera = nullptr;
     poseParent = nullptr;
-    laneRotation.clear();
+    laneSpawner.clear();
     hadTracking = false;
     hasPoseAnchor = false;
     nextRegistrationAttempt = {};

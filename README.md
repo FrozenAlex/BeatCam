@@ -4,10 +4,8 @@ Creates a Virtual Camera so it can be used for live streaming, recording, Discor
 
 ## Requirements
 
-* Horizon OS v81 or newer. Meta documents Android API level 32 or newer for the
-	host app, plus the `horizonos.permission.CREATE_VIRTUAL_CAMERA` permission and
-	Horizon OS SDK declaration in the **Beat Saber APK's** Android manifest. See
-	[Meta's integration guide](https://github.com/oculus-samples/Unity-VirtualCameraPublisher/blob/52528d813f27c68c464572c04bce98a93d4bd2c4/com.meta.xr.virtualcamerapublisher/README.md).
+* Horizon OS v81 or newer.
+* 
 
 ## Building
 
